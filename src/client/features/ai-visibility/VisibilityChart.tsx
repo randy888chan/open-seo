@@ -19,19 +19,32 @@ export const SERIES = [
   { key: "citation", label: "Owned citations", className: "av-s-citation" },
 ] as const;
 
+const hasRate = (run: AiTrend["runs"][number]) =>
+  run.mentionRate !== null || run.citationRate !== null;
+
 /**
- * One point per calendar day, from the latest run that day. A run without
- * eligible answers leaves a gap, not a zero.
+ * One point per day, from its broadest run with eligible answers. If every
+ * run that day lacks eligible answers, leave a gap.
  */
 export function trendPoints(trend: AiTrend): Point[] {
   const start = Date.parse(trend.current.start);
-  const latestByDay = new Map<string, AiTrend["runs"][number]>();
-  // Runs arrive oldest first; a later run replaces that day's earlier point.
+  const widestByDay = new Map<string, AiTrend["runs"][number]>();
+  // For equal coverage, prefer the latest run. A one-prompt rerun has less scope.
   for (const run of trend.runs) {
     if (Date.parse(run.createdAt) <= start) continue;
-    latestByDay.set(new Date(run.createdAt).toDateString(), run);
+
+    const day = new Date(run.createdAt).toDateString();
+    const previous = widestByDay.get(day);
+    if (
+      !previous ||
+      (hasRate(run) === hasRate(previous)
+        ? run.coverage.expected >= previous.coverage.expected
+        : hasRate(run))
+    ) {
+      widestByDay.set(day, run);
+    }
   }
-  return [...latestByDay.values()].map((run) => ({
+  return [...widestByDay.values()].map((run) => ({
     time: Date.parse(run.createdAt),
     mention: run.mentionRate,
     citation: run.citationRate,
